@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@originprotocol/squid-utils>@subsquid/batch-processor': 1.1.1
   '@humanfs/node@>=0.0.0 <0.16.8': ^0.16.8
   '@isaacs/brace-expansion@>=5.0.0 <5.0.1': ^5.0.1
   '@protobufjs/utf8@>=1.0.0 <1.1.1': ^1.1.1
@@ -1150,8 +1151,8 @@ packages:
     deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
     hasBin: true
 
-  '@subsquid/batch-processor@1.1.0':
-    resolution: {integrity: sha512-2fN/pKycIYGJ5GIAppbDxst2pT7+1Na64UUejQ8MtZeSFC41NDDOZJwL56/hi+UNpxKXrwa78RRzJ7lL1yVcPQ==}
+  '@subsquid/batch-processor@1.1.1':
+    resolution: {integrity: sha512-3CWUsLaFAGEGQaDR5YlSNgv0LERJmz7Jv6cDYBbHwL+zCKjwdor05ssNIlrK5Pugl3Niz1MKDjq5wYXGPS5qng==}
 
   '@subsquid/big-decimal@1.0.0':
     resolution: {integrity: sha512-/wyZEYC4Mlcm7jQWGhZnCvYpIosRmDSlNbv9SJBphE88aaFe8bOxl4sYwM/olzJgCn4Ir45nBsPU0ebF1+nXog==}
@@ -4446,7 +4447,7 @@ snapshots:
   '@originprotocol/squid-utils@1.0.5(@subsquid/big-decimal@1.0.0)(bufferutil@4.0.9)(encoding@0.1.13)(prom-client@14.2.0)(typeorm@0.3.31(better-sqlite3@12.10.0)(ioredis@5.7.0)(pg@8.16.3)(ts-node@10.9.2(@types/node@18.19.126)(typescript@5.9.2)))(typescript@5.9.2)(utf-8-validate@5.0.10)':
     dependencies:
       '@subsquid/archive-registry': 3.3.2(encoding@0.1.13)
-      '@subsquid/batch-processor': 1.1.0(prom-client@14.2.0)
+      '@subsquid/batch-processor': 1.1.1(prom-client@14.2.0)
       '@subsquid/evm-abi': 1.0.0
       '@subsquid/evm-codec': 1.0.0
       '@subsquid/evm-objects': 0.0.3(@subsquid/evm-stream@0.1.4)
@@ -4929,7 +4930,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  '@subsquid/batch-processor@1.1.0(prom-client@14.2.0)':
+  '@subsquid/batch-processor@1.1.1(prom-client@14.2.0)':
     dependencies:
       '@subsquid/logger': 1.6.0
       '@subsquid/util-internal': 3.3.1
